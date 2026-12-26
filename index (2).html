@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ape Aviators</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;overflow:hidden;font-family:system-ui,sans-serif}
+#ui{position:fixed;top:12px;left:12px;background:#fff;color:#14304a;padding:14px;border:3px solid #14304a;border-radius:10px;max-width:300px}
+input,button{font:inherit;padding:6px;margin:3px 0}
+</style></head><body>
+<div id="ui"><h2 style="margin:0">Ape Aviators</h2>
+<input id="code" placeholder="room code" value="banana"><button id="join">Join room</button>
+<button id="vr">Enter VR</button><div id="status">Playing solo</div>
+<p><small>VR: push off with your hands. Grip near your cockpit to board. Hold grip on the yoke (turn to bank, pull to climb) and on the red throttle knob (push forward). A: exit. X: reset your height (stand up straight). B: Cessna. Y: airliner.<br>Desktop: WASD, drag to look, E board or exit, arrows yoke, Shift/Ctrl throttle, R Cessna, T airliner.</small></p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),UP=V(0,1,0);
+const scene=new T.Scene();scene.background=new T.Color(0xbcd8ee);scene.fog=new T.Fog(0xbcd8ee,200,1800);
+const camera=new T.PerspectiveCamera(80,innerWidth/innerHeight,.05,3000);camera.position.y=1.6;
+const renderer=new T.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+document.body.appendChild(renderer.domElement);
+scene.add(new T.HemisphereLight(0xdcecff,0x4a5a35,.8));const sun=new T.DirectionalLight(0xfff0d0,.9);sun.position.set(3,5,2);scene.add(sun);
+const mat=c=>new T.MeshStandardMaterial({color:c,roughness:.6,metalness:.15});
+function box(w,h,d,c,x,y,z,parent=scene){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);parent.add(m);return m}
+
+// World
+const solids=[];
+function solid(w,h,d,c,x,y,z){box(w,h,d,c,x,y,z);solids.push(new T.Box3(V(x-w/2,y-h/2,z-d/2),V(x+w/2,y+h/2,z+d/2)))}
+box(5000,1,5000,0x55803f,0,-.5,0);box(40,.02,900,0x3b3e44,0,.01,-400);
+for(let i=0;i<44;i++){box(.6,.02,9,0xffffff,0,.03,-i*20);box(.3,.3,.3,0xffd36b,-20,.15,-i*20);box(.3,.3,.3,0xffd36b,20,.15,-i*20)}
+const rnd=n=>Math.abs(Math.sin(n*91.7)*4375.5)%1;
+for(let i=0;i<40;i++){const a=i/40*6.283,h=120+rnd(i)*200,m=new T.Mesh(new T.ConeGeometry(220,h,7),mat(0x6b7f8c));m.position.set(Math.cos(a)*1500,h/2-5,Math.sin(a)*1500);scene.add(m)}
+for(let i=0;i<50;i++){const m=new T.Mesh(new T.SphereGeometry(15,8,6),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.75}));m.scale.set(2+rnd(i),.45,1.4);m.position.set(rnd(i+1)*2000-1000,140+rnd(i+2)*120,rnd(i+3)*2000-1000);scene.add(m)}
+[[-8,1],[-10,2],[-12,3.2],[-14,4.5]].forEach(([x,h])=>solid(1.6,h,3,0xb5793f,x,h/2,-4));
+for(let i=0;i<60;i++){const a=i*2.4,r=40+i*4,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.abs(x)<35)continue;
+ const h=4+(i*7)%22;solid(5,h,5,i%2?0x8a5a35:0xd9a14a,x,h/2,z);solid(9,1,9,0x2f7d3a,x,h+.5,z)}
+
+// Avatars and planes
+const TYPES=[
+ {name:'Cessna',eye:V(0,.75,-.3),rest:1.2,stall:17,max:58,power:6,agility:1,reach:5},
+ {name:'Airliner',eye:V(0,1.5,-14),rest:3,stall:35,max:130,power:8,agility:.45,reach:9}];
+function tube(g,r1,r2,len,c,x,y,z){const m=new T.Mesh(new T.CylinderGeometry(r1,r2,len,20),mat(c));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);g.add(m);return m}
+function wheel(g,x,y,z,r){const m=new T.Mesh(new T.CylinderGeometry(r,r,r*.7,14),mat(0x151515));m.rotation.z=Math.PI/2;m.position.set(x,y,z);g.add(m);box(.08,-y,.08,0x888888,x,y/2,z,g)}
+function makePlane(c,type=0){const g=new T.Group(),e=TYPES[type].eye,W=0xf2f4f5;g.type=type;g.props=[];
+ if(type===0){
+  tube(g,.35,.6,1.4,W,0,-.25,-1.9);tube(g,.04,.3,.35,c,0,-.25,-2.75);
+  tube(g,.6,.15,3.4,W,0,0,2.4);
+  box(11,.14,1.5,W,0,1.55,.2,g);box(11.05,.15,.25,c,0,1.55,-.5,g);
+  for(const x of[-1,1]){const st=box(.08,1.9,.1,W,x*1.45,.7,.1,g);st.rotation.z=-x*.9;wheel(g,x*1.1,-1,.2,.22)}
+  wheel(g,0,-1,-1.9,.2);box(3.6,.08,.8,W,0,.15,3.8,g);box(.08,1.4,.8,c,0,.8,3.8,g);
+  const p=new T.Group();box(2,.14,.04,0x222222,0,0,0,p);p.position.set(0,-.25,-2.95);g.add(p);g.props.push(p)
+ }else{
+  tube(g,2,2,22,W,0,0,0);tube(g,2,.3,7,W,0,.3,14.5);tube(g,.3,.9,4,W,0,-.7,-14.5);tube(g,1.3,2,1.6,W,0,-.7,-11.8);
+  for(const x of[-1,1]){const w=box(16,.25,3.5,0xcfd5da,x*9,-.6,1.5,g);w.rotation.y=-x*.45;
+   tube(g,.9,.75,3.4,c,x*6,-1.7,-.3);tube(g,.6,.6,.1,0x222222,x*6,-1.7,-2.05);
+   box(6,.15,2,0xcfd5da,x*3.5,.6,15.5,g).rotation.y=-x*.45;wheel(g,x*2.5,-2.6,2,.55);
+   for(let z=-9;z<10;z+=1.1)box(.05,.4,.35,0x26384d,x*2,.4,z,g);box(.04,.3,21,c,x*2.01,-.2,0,g)}
+  wheel(g,0,-2.6,-11,.45);box(.3,5,3.5,c,0,3.5,15,g).rotation.x=.4}
+ // Cockpit, built around the pilot's eye
+ const k=new T.Group();k.position.copy(e);g.add(k);
+ box(1.3,.06,1.6,0x2a2d31,0,-1.2,0,k);box(1.3,.35,.15,0x24272b,0,-.45,-.75,k);
+ for(const x of[-.66,.66]){box(.05,.65,1.6,W,x,-.9,0,k);box(.05,1,.05,W,x,-.1,-.75,k)}
+ box(1.37,.05,1,W,0,.42,-.25,k);box(.6,.1,.55,0x4a3b30,0,-.82,.15,k);
+ const y=new T.Group();y.position.set(0,-.42,-.45);k.add(y);
+ box(.4,.04,.04,0x111111,0,-.05,0,y);for(const x of[-.2,.2])box(.05,.17,.05,0x111111,x,.02,0,y);
+ box(.04,.04,.25,0x777777,0,-.05,-.13,y);
+ g.yoke=y;g.lever=box(.06,.1,.06,0xd9342b,.45,-.45,-.35,k);
+ const cv=document.createElement('canvas');cv.width=256;cv.height=64;
+ const tex=new T.CanvasTexture(cv),dial=new T.Mesh(new T.PlaneGeometry(.6,.15),new T.MeshBasicMaterial({map:tex}));
+ dial.position.set(0,-.36,-.665);k.add(dial);g.gauge={cv,tex};
+ scene.add(g);return g}
+function makeApe(c){const a={head:box(.35,.35,.35,c,0,0,0),l:box(.16,.16,.16,c,0,0,0),r:box(.16,.16,.16,c,0,0,0),plane:makePlane(c)};
+ box(.25,.15,.05,0xe8c39e,0,-.03,-.19,a.head);return a}
+const myColor=new T.Color().setHSL(Math.random(),.7,.45).getHex();
+
+const rig=new T.Group();scene.add(rig);rig.add(camera);
+const me={plane:makePlane(myColor),speed:0,pitch:0,yaw:0,roll:0,thr:0,stick:{x:0,y:0},seat:V(),flying:false};
+function park(){const p=me.plane;me.speed=me.pitch=me.roll=me.thr=0;p.position.y=TYPES[p.type].rest;p.rotation.set(0,me.yaw,0,'YXZ')}
+function callPlane(type=me.plane.type){if(type!==me.plane.type){scene.remove(me.plane);me.plane=makePlane(myColor,type)}
+ const f=V(0,0,type?-20:-4).applyQuaternion(rig.quaternion);
+ me.plane.position.set(rig.position.x+f.x,0,rig.position.z+f.z);me.yaw=rig.rotation.y;park()}
+callPlane();
+const hands=[0,1].map(i=>{const g=renderer.xr.getControllerGrip(i);rig.add(g);
+ const mesh=box(.13,.13,.13,myColor,0,0,0);const h={g,mesh,anchor:null,n:V(),src:null,prev:[]};
+ g.addEventListener('connected',e=>h.src=e.data);g.addEventListener('disconnected',()=>h.src=null);return h});
+
+// Push a sphere out of the ground and boxes. Returns the surface normal if touching.
+function pushBox(p,r,b){
+ if(p.x<=b.min.x-r||p.x>=b.max.x+r||p.y<=b.min.y-r||p.y>=b.max.y+r||p.z<=b.min.z-r||p.z>=b.max.z+r)return null;
+ let best=1e9,ax,s;
+ for(const k of ['x','y','z']){const lo=p[k]-(b.min[k]-r),hi=b.max[k]+r-p[k];
+  if(lo<best){best=lo;ax=k;s=-1}if(hi<best){best=hi;ax=k;s=1}}
+ p[ax]+=s*best;const n=V();n[ax]=s;return n}
+function collide(p,r){let n=null;
+ if(p.y<r){p.y=r;n=V(0,1,0)}
+ for(const b of solids)n=pushBox(p,r,b)||n;
+ // Every sizeable outer part of every plane is solid, including tilted wings
+ for(const plane of [me.plane,...Object.values(others).map(a=>a.plane)])
+  for(const m of plane.children){if(!m.isMesh)continue;const g=m.geometry;
+   if(!g.boundingBox){g.computeBoundingBox();g.computeBoundingSphere()}
+   if(g.boundingSphere.radius<.3)continue;
+   const q=m.worldToLocal(p.clone()),hit=pushBox(q,r,g.boundingBox);
+   if(hit){p.copy(m.localToWorld(q));n=hit.transformDirection(m.matrixWorld)}}
+ return n}
+function buzz(h){const a=h.src&&h.src.gamepad&&h.src.gamepad.hapticActuators;if(a&&a[0])a[0].pulse(.35,40)}
+
+const vel=V();
+// Lower the view on foot so the hands reach the ground
+const EYE=.5;let sink=.8,frames=0;
+function walk(dt){
+ rig.updateMatrixWorld(true);me.plane.updateMatrixWorld(true);
+ const move=V();let count=0,released=false;
+ for(const h of hands){if(!h.src)continue;
+  const p=h.g.getWorldPosition(V());
+  if(h.anchor){const d=p.clone().sub(h.anchor);
+   if(d.dot(h.n)>.015||d.length()>.6){h.anchor=null;released=true}else{move.sub(d);count++}}
+  else{const q=p.clone(),n=collide(q,.07);
+   if(n){buzz(h);h.anchor=q;h.n.copy(n);move.add(q.clone().sub(p));count++}}}
+ if(count){move.divideScalar(count);rig.position.add(move);vel.lerp(move.divideScalar(dt),.35).clampLength(0,9)}
+ else{if(released)vel.multiplyScalar(1.15).clampLength(0,9);vel.y-=9.8*dt;rig.position.addScaledVector(vel,dt)}
+ if(rig.position.y<-sink){rig.position.y=-sink;if(vel.y<0)vel.y=0;if(!count)vel.multiplyScalar(.9)}
+ rig.updateMatrixWorld(true);
+ for(const down of [0]){const p=camera.getWorldPosition(V());p.y-=down;const q=p.clone(),n=collide(q,.18);
+  if(n){rig.position.add(q.sub(p));const into=vel.dot(n);if(into<0)vel.addScaledVector(n,-into);rig.updateMatrixWorld(true)}}
+}
+
+const eyeWorld=()=>TYPES[me.plane.type].eye.clone().applyMatrix4(me.plane.matrixWorld);
+function board(){me.plane.updateMatrixWorld(true);
+ if(!me.flying&&camera.getWorldPosition(V()).distanceTo(eyeWorld())<TYPES[me.plane.type].reach){me.flying=true;me.seat.copy(camera.position);hands.forEach(h=>{h.anchor=null;h.hold=null})}}
+function bail(){if(!me.flying)return;me.flying=false;
+ vel.set(0,0,-Math.min(me.speed,12)).applyEuler(me.plane.rotation);vel.y+=4;
+ rig.rotation.set(0,me.yaw,0);rig.position.x+=Math.cos(me.yaw)*4;rig.position.z-=Math.sin(me.yaw)*4;rig.position.y=Math.max(-sink,rig.position.y)}
+
+const keys={};let turned=false;
+onkeydown=e=>{if(e.target.id==='code')return;keys[e.code]=true;
+ if(e.code==='KeyE')me.flying?bail():board();if(!me.flying&&(e.code==='KeyR'||e.code==='KeyT'))callPlane(e.code==='KeyT'?1:0)};
+onkeyup=e=>keys[e.code]=false;
+renderer.domElement.onpointermove=e=>{if(e.buttons&&!renderer.xr.isPresenting){rig.rotation.y-=e.movementX*.004;
+ camera.rotation.order='YXZ';camera.rotation.x=Math.max(-1.4,Math.min(1.4,camera.rotation.x-e.movementY*.004))}};
+
+function input(){
+ const i={turn:0};
+ for(const h of hands){const pad=h.src&&h.src.gamepad;if(!pad){h.hold=null;continue}
+  const x=pad.axes[2]||0,b=pad.buttons.map(b=>b.pressed),hit=n=>b[n]&&!h.prev[n],left=h.src.handedness==='left';
+  if(left&&hit(4))frames=0;
+  if(!left){if(Math.abs(x)>.15)i.turn=x;if(hit(4))bail()}
+  h.grip=b[1];if(hit(1))board();if(hit(5)&&!me.flying)callPlane(left?1:0);h.prev=b}
+ return i}
+
+// Hands on the yoke and throttle, measured from the pilot's eye
+function cockpit(dt){
+ const k=c=>keys[c]?1:0,on=[];let sx=k('ArrowRight')-k('ArrowLeft'),sy=k('ArrowDown')-k('ArrowUp');
+ me.thr+=(k('ShiftLeft')-k('ControlLeft'))*.5*dt;
+ for(const h of hands){const p=h.g.position.clone().sub(me.seat);
+  if(!h.grip||!h.src)h.hold=null;
+  else if(!h.hold){if(p.distanceTo(V(.45,-.45,me.plane.lever.position.z))<.18){h.hold='lever';buzz(h)}
+   else if(p.distanceTo(V(0,-.42,-.45))<.35){h.hold='yoke';h.start=p.clone();buzz(h)}}
+  h.p=p;if(h.hold==='yoke')on.push(h);
+  if(h.hold==='lever')me.thr=(-.35-p.z)/.22}
+ me.thr=Math.max(0,Math.min(1,me.thr));
+ if(on.length){sy=on.reduce((a,h)=>a+h.p.z-h.start.z,0)/on.length/.12;
+  if(on.length===2){const [a,b]=on[0].p.x<on[1].p.x?on:[on[1],on[0]];sx=-Math.atan2(b.p.y-a.p.y,b.p.x-a.p.x)/.8}
+  else sx=(on[0].p.x-on[0].start.x)/.15}
+ const c=v=>Math.max(-1,Math.min(1,v));me.stick={x:c(sx),y:c(sy)}}
+
+function fly(dt){
+ cockpit(dt);
+ const p=me.plane,t=TYPES[p.type],{x,y}=me.stick,ground=p.position.y<=t.rest+.01,air=Math.min(1,me.speed/t.stall);
+ const drag=t.power/(t.max*t.max)*me.speed*me.speed+(ground?(me.thr<.05?4:.4):0);
+ me.speed=Math.max(0,me.speed+(me.thr*t.power-drag-9.8*Math.sin(me.pitch)*.8)*dt);
+ me.pitch+=y*.7*t.agility*air*dt;
+ if(ground){me.roll=0;me.yaw-=x*.5*Math.min(1,me.speed/5)*dt;me.pitch=Math.max(0,Math.min(me.speed>t.stall?.3:0,me.pitch))}
+ else{me.roll-=x*1.2*t.agility*air*dt;if(!x)me.roll*=1-.5*dt;
+  me.roll=Math.max(-1.2,Math.min(1.2,me.roll));
+  me.yaw+=9.8*Math.tan(me.roll)/Math.max(me.speed,t.stall)*dt;
+  if(me.speed<t.stall)me.pitch-=(1-air)*1.5*dt}
+ me.pitch=Math.max(-1.2,Math.min(1.2,me.pitch));
+ p.rotation.set(me.pitch,me.yaw,me.roll,'YXZ');
+ p.position.add(V(0,0,-me.speed*dt).applyEuler(p.rotation));
+ if(!ground&&me.speed<t.stall)p.position.y-=(1-air)*20*dt;
+ let crash=solids.some(b=>b.distanceToPoint(p.position)<1.5);
+ if(p.position.y<t.rest){if(!ground&&(me.pitch<-.2||Math.abs(me.roll)>.4))crash=true;p.position.y=t.rest;me.pitch=Math.max(0,me.pitch)}
+ if(crash){p.position.set(0,0,0);me.yaw=0;park()}
+ p.yoke.rotation.z=-x*.8;p.yoke.position.z=-.45+y*.1;p.lever.position.z=-.35-me.thr*.22;
+ const g=p.gauge.cv.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,256,64);g.fillStyle=me.speed<t.stall&&!ground?'#f55':'#7f7';g.font='20px monospace';
+ g.fillText(`${Math.round(me.speed*1.944)} kt   ${Math.round((p.position.y-t.rest)*3.281)} ft`,12,26);g.fillText(`throttle ${Math.round(me.thr*100)}%`,12,52);p.gauge.tex.needsUpdate=true;
+ p.updateMatrixWorld(true);
+ rig.quaternion.copy(p.quaternion);
+ rig.position.copy(eyeWorld()).sub(me.seat.clone().applyQuaternion(p.quaternion));vel.set(0,0,0)}
+
+// Multiplayer: the first player in a room hosts and relays everyone's state
+const others={};let peer,conns=[];
+const status=t=>document.getElementById('status').textContent=t;
+function drop(id){const a=others[id];if(a){[a.head,a.l,a.r,a.plane].forEach(m=>scene.remove(m));delete others[id]}}
+function receive(s){let a=others[s.id];if(!a)a=others[s.id]=makeApe(s.c);
+ if(a.plane.type!==s.k){scene.remove(a.plane);a.plane=makePlane(s.c,s.k)}a.seen=performance.now();
+ [a.head,a.l,a.r,a.plane].forEach((m,n)=>{m.position.fromArray(s.t[n],0);m.quaternion.fromArray(s.t[n],3)})}
+function wire(c,host){conns.push(c);
+ c.on('data',s=>{receive(s);if(host)conns.forEach(o=>o!==c&&o.open&&o.send(s))});
+ c.on('close',()=>{conns=conns.filter(o=>o!==c);if(!host)status('Host left. Press Join again.')})}
+document.getElementById('join').onclick=()=>{
+ if(peer)peer.destroy();conns=[];Object.keys(others).forEach(drop);
+ const room='apeaviators-'+document.getElementById('code').value.toLowerCase().replace(/[^a-z0-9]/g,'');
+ status('Connecting…');peer=new Peer(room);
+ peer.on('open',()=>status('Hosting. Friends join with the same code.'));
+ peer.on('connection',c=>wire(c,true));
+ peer.on('error',e=>{if(e.type!=='unavailable-id')return status('Connection error: '+e.type);
+  peer=new Peer();peer.on('error',x=>status('Connection error: '+x.type));
+  peer.on('open',()=>{const c=peer.connect(room);wire(c,false);c.on('open',()=>status('Joined the room'))})})};
+const pack=o=>[...o.getWorldPosition(V()).toArray(),...o.getWorldQuaternion(new T.Quaternion()).toArray()];
+setInterval(()=>{if(!peer||!peer.id)return;
+ const s={id:peer.id,c:myColor,k:me.plane.type,t:[camera,hands[0].mesh,hands[1].mesh,me.plane].map(pack)};
+ conns.forEach(c=>c.open&&c.send(s));
+ for(const id in others)if(performance.now()-others[id].seen>4000)drop(id)},50);
+
+document.getElementById('vr').onclick=async()=>{
+ if(!navigator.xr||!await navigator.xr.isSessionSupported('immersive-vr'))return status('No VR headset found in this browser');
+ camera.rotation.set(0,0,0);
+ renderer.xr.setSession(await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']}))};
+onresize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
+
+const clock=new T.Clock();let snapped=false;
+renderer.setAnimationLoop(()=>{
+ const dt=Math.max(.001,Math.min(clock.getDelta(),.05)),i=input();
+ if(!renderer.xr.isPresenting){frames=0;sink=.8}
+ else if(!me.flying&&frames<45&&++frames===45)sink=Math.max(0,camera.position.y-EYE);
+ if(me.flying)fly(dt);
+ else{
+  if(Math.abs(i.turn)>.7&&!snapped&&renderer.xr.isPresenting){
+   const a=camera.getWorldPosition(V()),off=rig.position.clone().sub(a).applyAxisAngle(UP,-Math.sign(i.turn)*Math.PI/6);
+   rig.position.copy(a).add(off);rig.rotation.y-=Math.sign(i.turn)*Math.PI/6;snapped=true;hands.forEach(h=>h.anchor=null)}
+  if(Math.abs(i.turn)<.3)snapped=false;
+  if(!renderer.xr.isPresenting){const m=V((keys.KeyD?1:0)-(keys.KeyA?1:0),0,(keys.KeyS?1:0)-(keys.KeyW?1:0)).applyAxisAngle(UP,rig.rotation.y);
+   rig.position.addScaledVector(m,5*dt)}
+  walk(dt)}
+ rig.updateMatrixWorld(true);
+ for(const h of hands){h.mesh.visible=!!h.src;h.mesh.position.copy(h.anchor||h.g.getWorldPosition(V()));h.g.getWorldQuaternion(h.mesh.quaternion)}
+ me.plane.props.forEach(p=>p.rotation.z+=(3+me.thr*40)*dt);
+ for(const id in others)others[id].plane.props.forEach(p=>p.rotation.z+=20*dt);
+ renderer.render(scene,camera)});
+</script></body></html>
